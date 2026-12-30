@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 # Remélange les duos de la playlist quand une écoute est finie.
 # Lancé par GitHub Actions. Lit state.json et refresh.txt dans le dossier courant.
-import json, random, time, urllib.error, urllib.parse, urllib.request
+import json, os, random, time, urllib.error, urllib.parse, urllib.request
 
 API = "https://api.spotify.com/v1"
 
@@ -96,8 +96,18 @@ def main():
         etat["playlist"]["id"] = nouvel_id
         etat["ecoute"] = False
     pid = etat["playlist"]["id"]
-    ctx = (requete("GET", f"{API}/me/player", token).get("context") or {}).get("uri") or ""
-    if ctx.endswith(":" + pid):
+    if os.environ.get("FORCER") == "1":
+        n = nb_sons(token, pid)
+        if n >= 4:
+            melanger(token, pid, n)
+            etat["dernier_melange"] = time.strftime("%Y-%m-%d %H:%M UTC", time.gmtime())
+            print(f"Mélange demandé : playlist remélangée ({n // 2} duos).")
+        ctx = None
+    else:
+        ctx = (requete("GET", f"{API}/me/player", token).get("context") or {}).get("uri") or ""
+    if ctx is None:
+        pass
+    elif ctx.endswith(":" + pid):
         etat["ecoute"] = True
         print("Playlist en cours d'écoute.")
     elif etat.get("ecoute"):
