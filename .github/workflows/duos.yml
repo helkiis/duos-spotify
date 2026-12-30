@@ -1,12 +1,15 @@
 name: Melange des duos
 
+# Une session dure environ 5 h 30 et verifie la playlist toutes les 45 minutes,
+# puis relance la session suivante toute seule. Le "schedule" sert de secours.
 on:
   schedule:
-    - cron: "*/5 * * * *"
+    - cron: "17 */3 * * *"
   workflow_dispatch:
 
 permissions:
   contents: write
+  actions: write
 
 concurrency:
   group: duos
@@ -15,28 +18,37 @@ concurrency:
 jobs:
   duos:
     runs-on: ubuntu-latest
-    timeout-minutes: 5
+    timeout-minutes: 350
     steps:
       - uses: actions/checkout@v4
 
-      - name: Verifier l'ecoute et remelanger
+      - name: Verifier toutes les 45 minutes
         env:
           DUOS_KEY: ${{ secrets.DUOS_KEY }}
         run: |
-          set -e
-          openssl enc -d -aes-256-cbc -md sha256 -pbkdf2 -iter 100000 -a -A -pass env:DUOS_KEY -in token.enc -out refresh.txt
-          python3 cloud.py
-          if [ -f token_change ]; then
-            openssl enc -aes-256-cbc -md sha256 -pbkdf2 -iter 100000 -salt -a -A -pass env:DUOS_KEY -in refresh.txt -out token.enc
-          fi
-          rm -f refresh.txt token_change
-
-      - name: Enregistrer
-        run: |
           git config user.name "duos-bot"
           git config user.email "duos-bot@users.noreply.github.com"
-          git add state.json token.enc
-          if ! git diff --cached --quiet; then
-            git commit -m "Mise a jour des duos"
-            git push
-          fi
+          fin=$(( $(date +%s) + 330*60 ))
+          while true; do
+            echo "=== $(date -u '+%H:%M UTC')"
+            git pull --rebase --quiet || true
+            if openssl enc -d -aes-256-cbc -md sha256 -pbkdf2 -iter 100000 -a -A -pass env:DUOS_KEY -in token.enc -out refresh.txt; then
+              python3 cloud.py || echo "Erreur ce tour-ci, on reessaie au prochain."
+              if [ -f token_change ]; then
+                openssl enc -aes-256-cbc -md sha256 -pbkdf2 -iter 100000 -salt -a -A -pass env:DUOS_KEY -in refresh.txt -out token.enc
+              fi
+            fi
+            rm -f refresh.txt token_change
+            git add state.json token.enc
+            if ! git diff --cached --quiet; then
+              git commit -m "Mise a jour des duos" && git push || echo "Push rate, on reessaie au prochain tour."
+            fi
+            if [ $(( $(date +%s) + 45*60 )) -gt $fin ]; then break; fi
+            sleep 2700
+          done
+
+      - name: Relancer la session suivante
+        if: always()
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh workflow run duos.yml --ref main --repo "${{ github.repository }}" || echo "Relance ratee, le secours prendra le relais."
