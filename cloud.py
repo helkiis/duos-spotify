@@ -39,6 +39,18 @@ def nb_sons(token, pid):
     return n
 
 
+def trouver_playlist(token, nom):
+    """Cherche dans tes playlists celle qui porte ce nom (utile si tu la recrées)."""
+    url = f"{API}/me/playlists?limit=50"
+    while url:
+        r = requete("GET", url, token)
+        for p in r.get("items") or []:
+            if p and (p.get("name") or "").strip().lower() == nom.strip().lower():
+                return p["id"]
+        url = r.get("next")
+    return None
+
+
 def melanger(token, pid, n):
     nb_duos = n // 2
     tailles = [2] * nb_duos
@@ -74,6 +86,15 @@ def main():
             f.write(r["refresh_token"])
         open("token_change", "w").close()
     token = r["access_token"]
+    try:
+        nouvel_id = trouver_playlist(token, etat["playlist"]["nom"])
+    except SystemExit as e:
+        print(f"Recherche de la playlist impossible : {e}")
+        nouvel_id = None
+    if nouvel_id and nouvel_id != etat["playlist"]["id"]:
+        print(f"Nouvelle playlist « {etat['playlist']['nom']} » trouvée : {nouvel_id}")
+        etat["playlist"]["id"] = nouvel_id
+        etat["ecoute"] = False
     pid = etat["playlist"]["id"]
     ctx = (requete("GET", f"{API}/me/player", token).get("context") or {}).get("uri") or ""
     if ctx.endswith(":" + pid):
